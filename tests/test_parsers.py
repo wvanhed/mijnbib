@@ -10,6 +10,7 @@ from mijnbib.parsers import (
     ItemDetailParser,
     LoansListPageParser,
     ReservationsPageParser,
+    _attr,
     _find,
     _item_id_from_url,
 )
@@ -46,6 +47,22 @@ class TestFind:
     def test_error_is_an_attribute_error(self):
         # existing `except AttributeError` handlers in the parsers rely on this
         assert issubclass(ElementNotFoundError, AttributeError)
+
+
+class TestAttr:
+    def _tag(self, html: str):
+        return _find(BeautifulSoup(html, "html.parser"), "a")
+
+    def test_joins_multi_valued_attribute(self):
+        # html.parser returns `class` as a list of values
+        assert _attr(self._tag('<a class="x y">t</a>'), "class") == "x y"
+
+    def test_missing_attribute_raises_key_error(self):
+        with pytest.raises(KeyError):
+            _attr(self._tag("<a>t</a>"), "href")
+
+    def test_missing_attribute_with_default(self):
+        assert _attr(self._tag("<a>t</a>"), "href", default="") == ""
 
 
 class TestLoansListPageParser:

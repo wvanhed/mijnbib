@@ -72,6 +72,20 @@ def _find(parent: Tag, *args: Any, **kwargs: Any) -> Tag:
     return tag
 
 
+def _attr(tag: Tag, name: str, default: str | None = None) -> str:
+    """Like `tag[name]`, but always return `str` (multi-valued attributes are joined).
+
+    A missing attribute raises `KeyError`, unless a `default` is given.
+
+    >>> _attr(BeautifulSoup('<a href="x">link</a>', "html.parser").a, "href")
+    'x'
+    """
+    value = tag.get(name, default)
+    if value is None:
+        raise KeyError(name)
+    return value if isinstance(value, str) else " ".join(value)
+
+
 class Parser(ABC):
     @abstractmethod
     def parse(self, html: str, *args, **kwargs) -> Any:
@@ -186,7 +200,7 @@ class LoansListPageParser(Parser):
     ) -> Loan:
         """Return loan from html loan_div blob."""
         loan_div = BeautifulSoup(loan_div_html, "html.parser")
-        loan = {}
+        loan = Loan(branchname=branch, account_id=acc_id)
 
         try:
             loan_h3 = _find(
@@ -195,19 +209,19 @@ class LoansListPageParser(Parser):
                 class_="my-library-user-library-account-loans__loan-title card--title",
             )
             loan_a = _find(loan_h3, "a")
-            loan["title"] = loan_a.get_text().strip()
-            loan["url"] = loan_a["href"]
-            loan["id"] = _item_id_from_url(loan_a["href"])
+            loan.title = loan_a.get_text().strip()
+            loan.url = _attr(loan_a, "href")
+            loan.id = _item_id_from_url(loan.url)
         except AttributeError:
             _log.warning("Unexpected html structure. Ignoring loan title, url and id")
 
         try:
-            loan["author"] = _find(loan_div, "div", class_="author").get_text().strip()
+            loan.author = _find(loan_div, "div", class_="author").get_text().strip()
         except AttributeError:
-            loan["author"] = ""  # Likely, not all loans have an author
+            pass  # Likely, not all loans have an author
 
         try:
-            loan["type"] = (
+            loan.type = (
                 _find(
                     loan_div,
                     "div",
@@ -217,15 +231,15 @@ class LoansListPageParser(Parser):
                 .strip()
             )
         except AttributeError:
-            loan["type"] = ""  # Not all loans have a type
+            pass  # Not all loans have a type
 
         try:
-            loan["cover_url"] = _find(
+            cover_img = _find(
                 loan_div, "img", class_="my-library-user-library-account-loans__loan-cover-img"
-            )["src"]
+            )
+            loan.cover_url = _attr(cover_img, "src")
         except (AttributeError, KeyError):
-            # AttributeError: no img, KeyError: img without src
-            loan["cover_url"] = ""
+            pass  # AttributeError: no img, KeyError: img without src
 
         try:
             fromto_div = _find(
@@ -235,8 +249,8 @@ class LoansListPageParser(Parser):
             )
             from_ = fromto_div.find_all("span")[1].get_text().strip()
             to_ = fromto_div.find_all("span")[3].get_text().strip()
-            loan["loan_from"] = _parse_date(from_)
-            loan["loan_till"] = _parse_date(to_)
+            loan.loan_from = _parse_date(from_)
+            loan.loan_till = _parse_date(to_)
         except (AttributeError, IndexError, ValueError):
             # IndexError: fewer spans than expected, ValueError: unexpected date format
             _log.warning("Unexpected html structure. Ignoring loan start and end date")
@@ -246,42 +260,26 @@ class LoansListPageParser(Parser):
         if extend_loan_div is None:
             pass  # no extend section
         elif extend_loan_div.get_text().strip() == "Verlengen niet mogelijk":
-            loan["extendable"] = False
+            loan.extendable = False
         elif extend_loan_div.a is not None:
             # Case 1: UI where "Verleng" button is present
-            extend_url = urllib.parse.urljoin(base_url, extend_loan_div.a.get("href", ""))
+            extend_url = urllib.parse.urljoin(base_url, _attr(extend_loan_div.a, "href", ""))
             if "loan-ids=" in extend_url:
-                loan["extendable"] = True
-                loan["extend_url"] = extend_url
-                loan["extend_id"] = extend_url.split("loan-ids=")[1]
+                loan.extendable = True
+                loan.extend_url = extend_url
+                loan.extend_id = extend_url.split("loan-ids=")[1]
         elif extend_loan_div.input is not None:
             # Case 2: UI where "Verleng" button is NOT present, but a checkbox is
-            extend_id = extend_loan_div.input.get("id")
+            extend_id = _attr(extend_loan_div.input, "id", "")
             extend_url = (
                 f"/mijn-bibliotheek/lidmaatschappen/{acc_id}/uitleningen/verlengen"
                 + f"?loan-ids={extend_id}"
             )
-            loan["extendable"] = True
-            loan["extend_url"] = urllib.parse.urljoin(base_url, extend_url)
-            loan["extend_id"] = extend_id
+            loan.extendable = True
+            loan.extend_url = urllib.parse.urljoin(base_url, extend_url)
+            loan.extend_id = extend_id
 
-        loan["branchname"] = branch
-
-        return Loan(
-            title=loan.get("title", ""),
-            loan_from=loan.get("loan_from", None),
-            loan_till=loan.get("loan_till", None),
-            author=loan.get("author", ""),
-            type=loan.get("type", ""),
-            extendable=loan.get("extendable", None),
-            extend_url=loan.get("extend_url", ""),
-            extend_id=loan.get("extend_id", ""),
-            branchname=loan.get("branchname", ""),
-            id=loan.get("id", ""),
-            url=loan.get("url", ""),
-            cover_url=loan.get("cover_url", ""),
-            account_id=acc_id,
-        )
+        return loan
 
 
 class ReservationsPageParser(Parser):
@@ -342,11 +340,13 @@ class ReservationsPageParser(Parser):
         children = holds_section_div.find_all(recursive=False)
         # child is "class==my-library-user-library-account-holds__hold card"
         for child in children:
-            hold = {}
+            hold = Reservation(
+                title="", type="", url="", author="", location="", available=False
+            )
 
             try:
                 content_div = _find(child, "div", class_="catalog-item-small-teaser__content")
-                hold["type"] = _find(content_div, "span").get_text().strip()
+                hold.type = _find(content_div, "span").get_text().strip()
             except AttributeError:
                 pass  # some holds don't have a type
 
@@ -357,7 +357,7 @@ class ReservationsPageParser(Parser):
                     .replace("Aangevraagd op ", "")
                     .strip()
                 )
-                hold["request_on"] = _parse_date(request_on)
+                hold.request_on = _parse_date(request_on)
             except (AttributeError, ValueError):
                 _log.warning("Unexpected html structure. Ignoring hold request date")
 
@@ -372,20 +372,20 @@ class ReservationsPageParser(Parser):
                 pass  # once available, date not present anymore
             else:
                 try:
-                    hold["valid_till"] = _parse_date(valid_till)
+                    hold.valid_till = _parse_date(valid_till)
                 except ValueError:
                     _log.warning("Unexpected date format. Ignoring hold valid till date")
 
             try:
                 hold_h2 = _find(child, "h2", class_="catalog-item-small-teaser__title")
                 hold_a = _find(hold_h2, "a")
-                hold["title"] = hold_a.get_text().strip()
-                hold["url"] = hold_a["href"]
+                hold.title = hold_a.get_text().strip()
+                hold.url = _attr(hold_a, "href")
             except AttributeError:
                 _log.warning("Unexpected html structure. Ignoring hold title and url")
 
             try:
-                hold["author"] = (
+                hold.author = (
                     _find(child, "div", class_="catalog-item-small-teaser__authors")
                     .get_text()
                     .strip()
@@ -399,7 +399,7 @@ class ReservationsPageParser(Parser):
                     "div",
                     class_="my-library-user-library-account-holds__hold-third card--third-section",
                 )
-                hold["location"] = _find(hold_div, "strong").get_text().strip()
+                hold.location = _find(hold_div, "strong").get_text().strip()
             except AttributeError:
                 _log.warning("Unexpected html structure. Ignoring hold location.")
 
@@ -409,27 +409,16 @@ class ReservationsPageParser(Parser):
                     "div",
                     class_="my-library-user-library-account-holds__hold-fourth card--fourth-section",
                 )
-                hold["available"] = (
+                hold.available = (
                     "Klaar om af te halen" in _find(hold_div, "h3").get_text().strip()
                 )
-                if hold["available"] is True:
+                if hold.available:
                     date_info_end = _find(hold_div, "strong").get_text().strip()
-                    hold["endavailable"] = _parse_date(date_info_end)
+                    hold.available_till = _parse_date(date_info_end)
             except (AttributeError, ValueError):
                 _log.warning("Unexpected html structure. Ignoring hold availability.")
 
-            reservation = Reservation(
-                title=hold.get("title", ""),
-                type=hold.get("type", ""),
-                url=hold.get("url", ""),
-                author=hold.get("author", ""),
-                location=hold.get("location", ""),
-                available=hold.get("available", False),
-                available_till=hold.get("endavailable", None),
-                request_on=hold.get("request_on", None),
-                valid_till=hold.get("valid_till", None),
-            )
-            holds.append(reservation)
+            holds.append(hold)
         _log.debug("Number of holds found: %s", len(holds))
         return holds
 
@@ -599,7 +588,7 @@ class ItemDetailParser(Parser):
         """Returns the cover link, or "" if none."""
         try:
             image_div = _find(soup, "div", class_="catalog-item-full__image")
-            cover_link = _find(image_div, "img")["src"]
+            cover_link = _attr(_find(image_div, "img"), "src")
         except (AttributeError, KeyError):
             # no image div, no img in it, or img without src
             cover_link = ""
