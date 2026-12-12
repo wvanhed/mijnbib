@@ -1,9 +1,9 @@
-dev: mdlint format lint testfast
+dev: mdlint format lint typecheck testfast
 
 init:
 	uv sync
 
-all: clean init mdlint format lint test check biblist
+all: clean init mdlint format lint typecheck test check biblist
 
 clean:
 	rm -rf dist
@@ -15,6 +15,9 @@ mdlint:
 
 lint:
 	uv run ruff check .
+
+typecheck:
+	uv run ty check
 
 format:
 	uv run ruff check --select I . --fix 

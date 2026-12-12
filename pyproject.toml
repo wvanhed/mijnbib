@@ -57,6 +57,7 @@ dev = [
     "pytest>=8.3.5",
     "requests-mock>=1.12.1",
     "ruff>=0.14.10",
+    "ty>=1.4.0",
 ]
 
 [project.urls]

@@ -17,11 +17,12 @@ Uses `uv` (package manager) and `make`. Common targets:
 
 ```bash
 make init        # uv sync — install all dev dependencies
-make dev         # mdlint + format + lint + fast tests (the usual inner-loop command)
-make all         # clean, init, mdlint, format, lint, full tests, build, biblist
+make dev         # mdlint, format, lint, typecheck, fast tests (inner loop)
+make all         # clean, init, dev checks, full tests, build, biblist
 make testfast    # pytest excluding `real` tests + doctests
 make test        # full pytest (incl. `real` http tests) + doctests
 make lint        # ruff check .
+make typecheck   # ty check (Astral type checker)
 make format      # ruff import-sort + format (mutates files)
 make formatcheck # non-mutating import-sort + format check (used in CI)
 ```

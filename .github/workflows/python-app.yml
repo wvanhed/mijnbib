@@ -48,6 +48,10 @@ jobs:
           make lint
           make formatcheck
 
+      - name: Type check
+        run: |
+          make typecheck
+
       - name: Run tests
         run: |
           make testfast
