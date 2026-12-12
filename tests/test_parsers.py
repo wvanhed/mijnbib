@@ -233,6 +233,16 @@ class TestLoansListPageParser:
         loan = self._parse_single_loan(html_string)
         assert (loan.title, loan.url, loan.id) == ("", "", "")
 
+    def test_parse_loan_with_title_link_without_href(self):
+        html_string = """
+            <div class="my-library-user-library-account-loans__loan-wrapper">
+              <div><h3 class="my-library-user-library-account-loans__loan-title card--title">
+                <a>Titel</a></h3></div>
+            </div>
+        """
+        loan = self._parse_single_loan(html_string)
+        assert (loan.title, loan.url, loan.id) == ("Titel", "", "")
+
     @pytest.mark.parametrize(
         ("extend_html", "expected"),
         [
@@ -325,6 +335,15 @@ class TestReservationsPageParser:
         """
         (hold,) = ReservationsPageParser().parse(html_string)
         assert (hold.title, hold.url, hold.location, hold.available) == ("", "", "", False)
+
+    def test_parse_reservation_with_title_link_without_href(self):
+        html_string = """
+            <div class="my-library-user-library-account-holds__hold-wrapper"><div>
+              <h2 class="catalog-item-small-teaser__title"><a>Titel</a></h2>
+            </div></div>
+        """
+        (hold,) = ReservationsPageParser().parse(html_string)
+        assert (hold.title, hold.url) == ("Titel", "")
 
 
 class TestExtendResponsePageParser:

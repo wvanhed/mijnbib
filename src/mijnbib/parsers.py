@@ -212,7 +212,7 @@ class LoansListPageParser(Parser):
             loan.title = loan_a.get_text().strip()
             loan.url = _attr(loan_a, "href")
             loan.id = _item_id_from_url(loan.url)
-        except AttributeError:
+        except (AttributeError, KeyError):  # KeyError: link without href
             _log.warning("Unexpected html structure. Ignoring loan title, url and id")
 
         try:
@@ -381,7 +381,7 @@ class ReservationsPageParser(Parser):
                 hold_a = _find(hold_h2, "a")
                 hold.title = hold_a.get_text().strip()
                 hold.url = _attr(hold_a, "href")
-            except AttributeError:
+            except (AttributeError, KeyError):  # KeyError: link without href
                 _log.warning("Unexpected html structure. Ignoring hold title and url")
 
             try:
