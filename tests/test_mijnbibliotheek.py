@@ -7,10 +7,16 @@ import warnings
 from pathlib import Path
 
 import pytest
+import requests
 
 from mijnbib import MijnBibliotheek
 from mijnbib.const import CONFIG_FILE
-from mijnbib.errors import AuthenticationError, IncompatibleSourceError, ItemAccessError
+from mijnbib.errors import (
+    AuthenticationError,
+    ExtendLoanError,
+    IncompatibleSourceError,
+    ItemAccessError,
+)
 from mijnbib.login_handlers import LoginByOAuth
 from mijnbib.mijnbibliotheek import get_item_info
 from mijnbib.models import Account, Loan, Reservation
@@ -390,6 +396,41 @@ class TestGetAccounts:
             match=r".*Unexpected membership structure for provider 'UnknownProvider'.*",
         ):
             _accounts = mb.get_accounts()
+
+
+class TestHttpErrors:
+    URL = "https://city.bibliotheek.be/item"
+    EXTEND_URL = (
+        "https://bibliotheek.be/mijn-bibliotheek/lidmaatschappen/123/uitleningen/verlengen"
+        "?loan-ids=1"
+    )
+
+    @pytest.mark.parametrize(
+        ("mock_kwargs", "expected_error"),
+        [
+            ({"status_code": 404}, ItemAccessError),
+            ({"status_code": 503}, requests.HTTPError),
+            ({"exc": requests.HTTPError}, requests.HTTPError),  # error without response
+        ],
+    )
+    def test_get_item_info_http_errors(self, requests_mock, mock_kwargs, expected_error):
+        requests_mock.get(self.URL, **mock_kwargs)
+        with pytest.raises(expected_error):
+            get_item_info(self.URL)
+
+    @pytest.mark.parametrize(
+        ("mock_kwargs", "expected_error"),
+        [
+            ({"status_code": 500}, ExtendLoanError),
+            ({"exc": requests.HTTPError}, requests.HTTPError),  # error without response
+        ],
+    )
+    def test_extend_loans_http_errors(self, requests_mock, mock_kwargs, expected_error):
+        requests_mock.get(self.EXTEND_URL, **mock_kwargs)
+        mb = MijnBibliotheek("user", "pwd")
+        mb._logged_in = True  # fake logged in
+        with pytest.raises(expected_error):
+            mb.extend_loans(self.EXTEND_URL, execute=True)
 
 
 @pytest.mark.real

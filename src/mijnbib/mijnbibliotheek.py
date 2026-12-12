@@ -319,7 +319,7 @@ class MijnBibliotheek:
             response = self._ses.get(extend_url)
             response.raise_for_status()
         except requests.HTTPError as e:
-            if e.response.status_code == 500:
+            if e.response is not None and e.response.status_code == 500:
                 # duh, server crashes on unexpected id or id combinations
                 # (e.g. nonexisting id, ids that belong to different library accounts)
                 # However, if multiple id's, some of them *might* have been extended,
@@ -442,7 +442,7 @@ def get_item_info(url: str) -> ItemInfo:
         response = requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
         response.raise_for_status()
     except requests.HTTPError as e:
-        if e.response.status_code == 404:
+        if e.response is not None and e.response.status_code == 404:
             raise ItemAccessError(f"Item detail page not found (404 error) at: {url}") from e
         raise
     return ItemDetailParser().parse(html=response.text, url=url)
