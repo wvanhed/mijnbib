@@ -1,13 +1,16 @@
 import datetime
 
 import pytest
+from bs4 import BeautifulSoup
 
 from mijnbib.models import Loan
 from mijnbib.parsers import (
+    ElementNotFoundError,
     ExtendResponsePageParser,
     ItemDetailParser,
     LoansListPageParser,
     ReservationsPageParser,
+    _find,
     _item_id_from_url,
 )
 
@@ -33,6 +36,16 @@ from mijnbib.parsers import (
 )
 def test_item_id_from_url(url, expected):
     assert _item_id_from_url(url) == expected
+
+
+class TestFind:
+    def test_returns_found_tag(self):
+        soup = BeautifulSoup('<div class="x"><a href="u">t</a></div>', "html.parser")
+        assert _find(soup, "div", class_="x").get_text() == "t"
+
+    def test_error_is_an_attribute_error(self):
+        # existing `except AttributeError` handlers in the parsers rely on this
+        assert issubclass(ElementNotFoundError, AttributeError)
 
 
 class TestLoansListPageParser:
@@ -175,6 +188,34 @@ class TestLoansListPageParser:
         assert loan.loan_till is None
         assert loan.title == "Titel"
 
+    def test_parse_loan_with_only_empty_div(self):
+        html_string = """
+            <div class="my-library-user-library-account-loans__loan-wrapper">
+              <h2>Bib</h2>
+              <div></div>
+            </div>
+        """
+        loan = self._parse_single_loan(html_string)
+        assert (loan.title, loan.url, loan.id, loan.author, loan.type, loan.cover_url) == (
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        assert loan.branchname == "Bib"
+
+    def test_parse_loan_with_title_h3_without_link(self):
+        html_string = """
+            <div class="my-library-user-library-account-loans__loan-wrapper">
+              <div><h3 class="my-library-user-library-account-loans__loan-title card--title">
+                Titel</h3></div>
+            </div>
+        """
+        loan = self._parse_single_loan(html_string)
+        assert (loan.title, loan.url, loan.id) == ("", "", "")
+
     @pytest.mark.parametrize(
         ("extend_html", "expected"),
         [
@@ -240,8 +281,40 @@ class TestReservationsPageParser:
         assert hold.valid_till == datetime.date(2024, 11, 24)
         assert hold.available_till == datetime.date(2023, 12, 1)
 
+    def test_parse_reservation_with_only_empty_div(self):
+        html_string = """
+            <div class="my-library-user-library-account-holds__hold-wrapper"><div></div></div>
+        """
+        (hold,) = ReservationsPageParser().parse(html_string)
+        assert (hold.title, hold.type, hold.url, hold.author, hold.location) == (
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        assert hold.available is False
+        assert (hold.request_on, hold.valid_till, hold.available_till) == (None, None, None)
+
+    def test_parse_reservation_sections_without_inner_elements(self):
+        html_string = """
+            <div class="my-library-user-library-account-holds__hold-wrapper"><div>
+              <h2 class="catalog-item-small-teaser__title">Titel</h2>
+              <div class="my-library-user-library-account-holds__hold-third card--third-section">
+              </div>
+              <div class="my-library-user-library-account-holds__hold-fourth card--fourth-section">
+              </div>
+            </div></div>
+        """
+        (hold,) = ReservationsPageParser().parse(html_string)
+        assert (hold.title, hold.url, hold.location, hold.available) == ("", "", "", False)
+
 
 class TestExtendResponsePageParser:
+    def test_extract_html_without_status_script_raises(self):
+        with pytest.raises(AttributeError):
+            ExtendResponsePageParser._extract_html_from_response_script_tag("<html></html>")
+
     def test_extract_html_from_response_script_tag(self):
         raw_html = r"""
         ...
@@ -339,6 +412,10 @@ class TestExtendResponsePageParser:
 
 
 class TestItemDetailParser:
+    def test_parse_empty_item_page(self):
+        item = ItemDetailParser().parse("<html></html>", url="https://x/item")
+        assert (item.title, item.cover_url) == ("", "")
+
     def test_parse_item_without_cover_img(self):
         html_string = """
             <h1 class="catalog-item-full__title">Titel</h1>

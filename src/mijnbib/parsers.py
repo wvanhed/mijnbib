@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from datetime import date, datetime
 from typing import Any
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from mijnbib.errors import TemporarySiteError
 from mijnbib.models import ItemInfo, Loan, Reservation
@@ -42,6 +42,34 @@ def _item_id_from_url(url: str) -> str:
     extid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("extid", [url])[0]
     # parse_qs already url-decoded the value, so "%7C" (url-encoded "|") is now "|"
     return extid.split("|")[-1]
+
+
+class ElementNotFoundError(AttributeError):
+    """Missing html element; the message names the selector that didn't match.
+
+    Subclasses `AttributeError`, so the parsers' `except AttributeError` still applies.
+    """
+
+
+def _find(parent: Tag, *args: Any, **kwargs: Any) -> Tag:
+    """Like `parent.find()`, but raise a clear error instead of returning `None`.
+
+    Without it, a missing element fails later as `'NoneType' object has no attribute ...`.
+
+    >>> soup = BeautifulSoup("<div></div>", "html.parser")
+    >>> try:
+    ...     _find(soup, "span", class_="author")
+    ... except ElementNotFoundError as e:
+    ...     print(e)
+    element not found: find('span', class_='author')
+    """
+    tag = parent.find(*args, **kwargs)
+    if not isinstance(tag, Tag):
+        arguments = ", ".join(
+            [repr(a) for a in args] + [f"{k}={v!r}" for k, v in kwargs.items()]
+        )
+        raise ElementNotFoundError(f"element not found: find({arguments})")
+    return tag
 
 
 class Parser(ABC):
@@ -134,7 +162,7 @@ class LoansListPageParser(Parser):
 
         # Unfortunately, the branch names are interwoven siblings of the loans,
         # so we have to parse all items as we go along, and track branch name
-        children = loansection_div.find_all(recursive=False)  # type:ignore
+        children = loansection_div.find_all(recursive=False)
         branch_name = "??"
         for child in children:
             if child.name == "h2":  # we expect this to be the first child
@@ -161,9 +189,12 @@ class LoansListPageParser(Parser):
         loan = {}
 
         try:
-            loan_a = loan_div.find(
-                "h3", class_="my-library-user-library-account-loans__loan-title card--title"
-            ).a
+            loan_h3 = _find(
+                loan_div,
+                "h3",
+                class_="my-library-user-library-account-loans__loan-title card--title",
+            )
+            loan_a = _find(loan_h3, "a")
             loan["title"] = loan_a.get_text().strip()
             loan["url"] = loan_a["href"]
             loan["id"] = _item_id_from_url(loan_a["href"])
@@ -171,14 +202,16 @@ class LoansListPageParser(Parser):
             _log.warning("Unexpected html structure. Ignoring loan title, url and id")
 
         try:
-            loan["author"] = loan_div.find("div", class_="author").get_text().strip()
+            loan["author"] = _find(loan_div, "div", class_="author").get_text().strip()
         except AttributeError:
             loan["author"] = ""  # Likely, not all loans have an author
 
         try:
             loan["type"] = (
-                loan_div.find(
-                    "div", class_="my-library-user-library-account-loans__loan-type-label"
+                _find(
+                    loan_div,
+                    "div",
+                    class_="my-library-user-library-account-loans__loan-type-label",
                 )
                 .get_text()
                 .strip()
@@ -187,20 +220,21 @@ class LoansListPageParser(Parser):
             loan["type"] = ""  # Not all loans have a type
 
         try:
-            loan["cover_url"] = loan_div.find(
-                "img", class_="my-library-user-library-account-loans__loan-cover-img"
+            loan["cover_url"] = _find(
+                loan_div, "img", class_="my-library-user-library-account-loans__loan-cover-img"
             )["src"]
-        except (TypeError, KeyError):
-            # TypeError: no img (find returned None), KeyError: img without src
+        except (AttributeError, KeyError):
+            # AttributeError: no img, KeyError: img without src
             loan["cover_url"] = ""
 
         try:
-            fromto_div = loan_div.find(
+            fromto_div = _find(
+                loan_div,
                 "div",
                 class_="my-library-user-library-account-loans__loan-from-to",
             )
-            from_ = fromto_div.find_all("span")[1].get_text().strip()  # type:ignore
-            to_ = fromto_div.find_all("span")[3].get_text().strip()  # type:ignore
+            from_ = fromto_div.find_all("span")[1].get_text().strip()
+            to_ = fromto_div.find_all("span")[3].get_text().strip()
             loan["loan_from"] = _parse_date(from_)
             loan["loan_till"] = _parse_date(to_)
         except (AttributeError, IndexError, ValueError):
@@ -305,24 +339,20 @@ class ReservationsPageParser(Parser):
         if not holds_section_div:
             return holds
 
-        children = holds_section_div.find_all(recursive=False)  # type:ignore
+        children = holds_section_div.find_all(recursive=False)
         # child is "class==my-library-user-library-account-holds__hold card"
         for child in children:
             hold = {}
 
             try:
-                hold["type"] = (
-                    child.find("div", class_="catalog-item-small-teaser__content")
-                    .find("span")
-                    .get_text()
-                    .strip()
-                )
+                content_div = _find(child, "div", class_="catalog-item-small-teaser__content")
+                hold["type"] = _find(content_div, "span").get_text().strip()
             except AttributeError:
                 pass  # some holds don't have a type
 
             try:
                 request_on = (
-                    child.find("p", string=re.compile(r"Aangevraagd op"))
+                    _find(child, "p", string=re.compile(r"Aangevraagd op"))
                     .get_text()
                     .replace("Aangevraagd op ", "")
                     .strip()
@@ -333,7 +363,7 @@ class ReservationsPageParser(Parser):
 
             try:
                 valid_till = (
-                    child.find("p", string=re.compile(r"Aanvraag geldig tot"))
+                    _find(child, "p", string=re.compile(r"Aanvraag geldig tot"))
                     .get_text()
                     .replace("Aanvraag geldig tot ", "")
                     .strip()
@@ -347,7 +377,8 @@ class ReservationsPageParser(Parser):
                     _log.warning("Unexpected date format. Ignoring hold valid till date")
 
             try:
-                hold_a = child.find("h2", class_="catalog-item-small-teaser__title").a
+                hold_h2 = _find(child, "h2", class_="catalog-item-small-teaser__title")
+                hold_a = _find(hold_h2, "a")
                 hold["title"] = hold_a.get_text().strip()
                 hold["url"] = hold_a["href"]
             except AttributeError:
@@ -355,7 +386,7 @@ class ReservationsPageParser(Parser):
 
             try:
                 hold["author"] = (
-                    child.find("div", class_="catalog-item-small-teaser__authors")
+                    _find(child, "div", class_="catalog-item-small-teaser__authors")
                     .get_text()
                     .strip()
                 )
@@ -363,24 +394,26 @@ class ReservationsPageParser(Parser):
                 pass  # likely, not all items have an author
 
             try:
-                hold_div = child.find(
+                hold_div = _find(
+                    child,
                     "div",
                     class_="my-library-user-library-account-holds__hold-third card--third-section",
                 )
-                hold["location"] = hold_div.find("strong").get_text().strip()
+                hold["location"] = _find(hold_div, "strong").get_text().strip()
             except AttributeError:
                 _log.warning("Unexpected html structure. Ignoring hold location.")
 
             try:
-                hold_div = child.find(
+                hold_div = _find(
+                    child,
                     "div",
                     class_="my-library-user-library-account-holds__hold-fourth card--fourth-section",
                 )
                 hold["available"] = (
-                    "Klaar om af te halen" in hold_div.find("h3").get_text().strip()
+                    "Klaar om af te halen" in _find(hold_div, "h3").get_text().strip()
                 )
                 if hold["available"] is True:
-                    date_info_end = hold_div.find("strong").get_text().strip()
+                    date_info_end = _find(hold_div, "strong").get_text().strip()
                     hold["endavailable"] = _parse_date(date_info_end)
             except (AttributeError, ValueError):
                 _log.warning("Unexpected html structure. Ignoring hold availability.")
@@ -422,8 +455,8 @@ class ExtendResponsePageParser(Parser):
 
         # find relevant snippet
         soup = BeautifulSoup(html, "html.parser")
-        script_txt = soup.find(
-            "script", string=re.compile(r"(Statusbericht|Foutmelding)")
+        script_txt = _find(
+            soup, "script", string=re.compile(r"(Statusbericht|Foutmelding)")
         ).get_text()
         script_txt = find_between(script_txt, '"data":"', '","settings')
 
@@ -464,15 +497,17 @@ class ExtendResponsePageParser(Parser):
         success = False
         soup = BeautifulSoup(html_string, "html.parser")
         try:
-            div = soup.find("div", class_="messages--text")
-            lis = div.find_all("li")  # type:ignore
-            if lis and "werden succesvol verlengd" in div.p.get_text():  # type:ignore
+            div = _find(soup, "div", class_="messages--text")
+            lis = div.find_all("li")
+            if lis and "werden succesvol verlengd" in _find(div, "p").get_text():
                 success = True
                 count = len(lis)
                 for li in lis:
                     until = li.get_text().rsplit(" ", 1)[-1].strip(".")
                     until = _parse_date(until)
-                    extension_info.append({"title": li.em.get_text(), "until": until})  # type:ignore
+                    extension_info.append(
+                        {"title": _find(li, "em").get_text(), "until": until}
+                    )
             if lis and "Er ging iets fout bij het verlengen" in lis[0].get_text():
                 # Probably, messages could be mix of success and failures. However, unclear.
                 # So, just play safe and report it was no success at all
@@ -545,7 +580,7 @@ class ItemDetailParser(Parser):
     def _resolve_title(soup: BeautifulSoup) -> str:
         """Returns title, or "" if none."""
         try:
-            title = soup.find("h1", class_="catalog-item-full__title").text.strip()
+            title = _find(soup, "h1", class_="catalog-item-full__title").text.strip()
         except AttributeError:
             title = ""
         return title
@@ -563,8 +598,9 @@ class ItemDetailParser(Parser):
     def _resolve_cover_link(soup: BeautifulSoup) -> str:
         """Returns the cover link, or "" if none."""
         try:
-            cover_link = soup.find("div", class_="catalog-item-full__image").find("img")["src"]
-        except (AttributeError, TypeError, KeyError):
+            image_div = _find(soup, "div", class_="catalog-item-full__image")
+            cover_link = _find(image_div, "img")["src"]
+        except (AttributeError, KeyError):
             # no image div, no img in it, or img without src
             cover_link = ""
         return cover_link
