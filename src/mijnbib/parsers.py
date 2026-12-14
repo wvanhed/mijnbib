@@ -10,7 +10,7 @@ from typing import Any
 from bs4 import BeautifulSoup, Tag
 
 from mijnbib.errors import TemporarySiteError
-from mijnbib.models import ItemInfo, Loan, Reservation
+from mijnbib.models import ExtendDetails, ExtensionInfo, ItemInfo, Loan, Reservation
 
 _log = logging.getLogger(__name__)
 
@@ -424,7 +424,7 @@ class ReservationsPageParser(Parser):
 
 
 class ExtendResponsePageParser(Parser):
-    def parse(self, html) -> dict:
+    def parse(self, html: str) -> ExtendDetails:
         """For dict structure, see the called method."""
         html_blob = self._extract_html_from_response_script_tag(html)
         return self._parse_extend_response_status_blob(html_blob)
@@ -456,7 +456,7 @@ class ExtendResponsePageParser(Parser):
         return html_blob
 
     @staticmethod
-    def _parse_extend_response_status_blob(html_string: str) -> dict:
+    def _parse_extend_response_status_blob(html_string: str) -> ExtendDetails:
         """Return details on loans that where extended succesfully.
 
         >>> html_string = '''
@@ -482,7 +482,7 @@ class ExtendResponsePageParser(Parser):
         # NOTE: Unclear when & what response when no success (500 server crash on most tests with
         #       different IDs and combinations)
         count = 0
-        extension_info = []
+        extension_info: list[ExtensionInfo] = []
         success = False
         soup = BeautifulSoup(html_string, "html.parser")
         try:

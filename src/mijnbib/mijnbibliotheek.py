@@ -13,6 +13,7 @@ import json
 import logging
 import warnings
 from dataclasses import asdict
+from typing import Literal
 
 import requests
 
@@ -24,7 +25,7 @@ from mijnbib.errors import (
     TemporarySiteError,
 )
 from mijnbib.login_handlers import LoginByOAuth
-from mijnbib.models import Account, ItemInfo, Loan, Reservation
+from mijnbib.models import Account, ExtendDetails, ItemInfo, Loan, Reservation
 from mijnbib.parsers import (
     ExtendResponsePageParser,
     ItemDetailParser,
@@ -39,8 +40,12 @@ class MijnBibliotheek:
     BASE_DOMAIN = "bibliotheek.be"
 
     def __init__(
-        self, username: str, password: str, city: str | None = None, login_by="oauth"
-    ):
+        self,
+        username: str,
+        password: str,
+        city: str | None = None,
+        login_by: Literal["oauth"] = "oauth",
+    ) -> None:
         """API for interacting with the mijn.bibliotheek.be website.
 
         Args:
@@ -237,7 +242,7 @@ class MijnBibliotheek:
 
         return accounts
 
-    def get_all_info(self, all_as_dicts=False) -> dict:
+    def get_all_info(self, all_as_dicts: bool = False) -> dict:
         """Return all available information, for all accounts.
 
         Information is returned as a dict, with account ids as keys.
@@ -267,7 +272,7 @@ class MijnBibliotheek:
 
     def extend_loans(
         self, extend_url: str, execute: bool = False
-    ) -> tuple[bool, list[Loan] | None, dict]:
+    ) -> tuple[bool, list[Loan] | None, ExtendDetails]:
         """Extend given loan(s) via extend_url. Will login first if needed.
 
         The url looks like
@@ -351,14 +356,14 @@ class MijnBibliotheek:
         except Exception as e:  # noqa: BLE001 (deliberately broad, see comment above)
             _log.warning(f"Could not parse loan extending result. Error: {e}")
             loans = None
-            details = {}
+            details = ExtendDetails()
         _log.debug(f"Extend loan details: {details}")
 
         return success, loans, details
 
     def extend_loans_by_ids(
         self, acc_extids: list[tuple[str, str]], execute: bool = False
-    ) -> tuple[bool, list[Loan] | None, dict]:
+    ) -> tuple[bool, list[Loan] | None, ExtendDetails]:
         """Extend loan(s) via list of (account_id, extend_id) tuples. Will login first if needed.
 
         For return value, exceptions thrown and more details, see `extend_loans()`

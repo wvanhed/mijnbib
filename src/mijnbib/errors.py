@@ -20,11 +20,11 @@ class AuthenticationError(MijnbibError):
 
     def __init__(
         self,
-        msg,
+        msg: str,
         html_body: str | None = None,
         status_code: int | None = None,
         url: str | None = None,
-    ):
+    ) -> None:
         super().__init__(msg)
         self.html_body = html_body
         self.status_code = status_code
@@ -72,7 +72,7 @@ class IncompatibleSourceError(MijnbibError):
         html_body   Html source that was used in parsing and caused error
     """
 
-    def __init__(self, msg, html_body: str):
+    def __init__(self, msg: str, html_body: str) -> None:
         super().__init__(msg)
         self.html_body = html_body
 

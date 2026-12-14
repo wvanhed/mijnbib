@@ -80,7 +80,11 @@ The flow of responsibilities:
   `ItemInfo`). Their fields mirror what the website exposes rather than a normalized
   schema. Note: a `Loan` has no unique loan ID — identify a loan by the combination
   of item `id` + `loan_from` + `account_id`. `Reservation` has no ID at all
-  (use `url`).
+  (use `url`). Dict-shaped return values are typed with `TypedDict`s in the
+  same module (e.g. `ExtendDetails`).
+- **Types** are part of the public API: the package ships `py.typed`.
+  `tests/typing_checks.py` checks the public types with `assert_type`; it is
+  not run by pytest but by `make typecheck`. Update it when changing them.
 - **Errors** (`errors.py`) all derive from `MijnbibError`. Parsing failures raise
   `IncompatibleSourceError` (which carries the offending `html_body` for debugging);
   transient site failures raise `TemporarySiteError`; bad credentials raise

@@ -42,12 +42,12 @@ class TestLoginByOption:
         with pytest.raises(
             ValueError, match=r".*login_by needs to be either 'oauth' or 'form'.*"
         ):
-            MijnBibliotheek("user", "pwd", login_by="foo")
+            MijnBibliotheek("user", "pwd", login_by="foo")  # ty: ignore[invalid-argument-type]
 
     def test_login_by_options_by_form_warns_deprecation(self):
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
-            mb = MijnBibliotheek("user", "pass", login_by="form")
+            mb = MijnBibliotheek("user", "pass", login_by="form")  # ty: ignore[invalid-argument-type]
             assert any(
                 issubclass(warning.category, DeprecationWarning)
                 and "'form' login_by option is deprecated" in str(warning.message)

@@ -44,7 +44,7 @@ pp.pprint(extendable_loans)
 
 # print("Extending loan...")
 # mb = MijnBibliotheek(username, password)
-# success, details = mb.extend_loans(
+# success, loans, details = mb.extend_loans(
 #     "<paste extend_url here>", # adapt this
 #     False,  # set tot True, to actually extend a loan
 # )

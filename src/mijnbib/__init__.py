@@ -21,4 +21,4 @@ from .errors import (
     UnexpectedLoginRedirectError,
 )
 from .mijnbibliotheek import MijnBibliotheek, get_item_info
-from .models import Account, Loan, Reservation
+from .models import Account, ItemInfo, Loan, Reservation

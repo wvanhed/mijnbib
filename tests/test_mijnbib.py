@@ -1,4 +1,5 @@
 import importlib.metadata
+import importlib.resources
 import subprocess
 
 
@@ -15,6 +16,7 @@ def test_mijnbib_available_imports():
             "Loan",
             "Reservation",
             "Account",
+            "ItemInfo",
             "ItemAccessError",
             "AuthenticationError",
             "PrivacyStatementRequiresApprovalError",
@@ -33,6 +35,11 @@ def test_mijnbib_available_imports():
             "importlib",
         ]
     )
+
+
+def test_package_is_marked_as_typed():
+    # PEP 561: without py.typed, type checkers ignore the inline type hints of users
+    assert importlib.resources.files("mijnbib").joinpath("py.typed").is_file()
 
 
 def test_cli():

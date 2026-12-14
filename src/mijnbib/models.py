@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TypedDict
 
 
 @dataclass
@@ -94,3 +95,21 @@ class Account:
     reservations_url: str
     open_amounts: float
     open_amounts_url: str
+
+
+# *** Typed dicts, for the structure of dict-shaped return values ***
+
+
+class ExtensionInfo(TypedDict):
+    """A successfully extended loan, as reported by the site."""
+
+    title: str
+    until: date
+
+
+class ExtendDetails(TypedDict, total=False):
+    """Details on a loan extension attempt; empty if the response could not be parsed."""
+
+    likely_success: bool
+    count: int  # number of extended loans
+    extension_info: list[ExtensionInfo]
